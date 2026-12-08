@@ -8,3 +8,7 @@ lazy-lock.json
 .ansible/
 
 callback_plugins/__pycache__/
+# oneai: personal and per-checkout files
+.claude/settings.local.json
+/.oneai/
+/.worktrees/

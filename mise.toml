@@ -1,0 +1,10 @@
+[tools]
+gitleaks = "latest"
+hk = "latest"
+jq = "latest"
+"pipx:ansible-lint" = "latest"
+shellcheck = "latest"
+shfmt = "latest"
+taplo = "latest"
+typos = "latest"
+yamllint = "latest"
