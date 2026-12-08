@@ -9,4 +9,4 @@ deps = "[ ! -f pnpm-lock.yaml ] || pnpm install --frozen-lockfile"
 
 [pre-merge]
 # Nothing merges without passing the full verify.
-verify = "bash .claude/hooks/checks.sh full"
+verify = "hk check --all -p stop -p slow"

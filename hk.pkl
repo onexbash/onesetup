@@ -1,0 +1,49 @@
+// oneai-managed: written once by `oneai --init` for the stacks it detected, then yours to edit.
+// Profiles: none = after every Claude edit (hk fix --safe), "stop" = end of each Claude turn,
+// "slow" = full verify (hk check --all -p stop -p slow). Every custom step needs an effect.
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+steps {
+
+  // All stacks
+  ["detect_private_key"] = Builtins.detect_private_key
+  ["check_merge_conflict"] = Builtins.check_merge_conflict
+  ["trailing_whitespace"] = Builtins.trailing_whitespace
+  ["newlines"] = Builtins.newlines
+  ["typos"] = (Builtins.typos) { profiles = List("slow") }
+
+  // Shell (shfmt and ShellCheck also find extensionless scripts by their shebang)
+  ["shfmt"] = Builtins.shfmt
+  ["shellcheck"] = Builtins.shellcheck
+  ["check_executables_have_shebangs"] = Builtins.check_executables_have_shebangs
+  ["check_shebang_scripts_are_executable"] = Builtins.check_shebang_scripts_are_executable
+
+  // TOML
+  ["taplo"] = Builtins.taplo
+
+  // YAML (incl. Azure pipelines); Ansible paths are left to ansible-lint
+  ["yamllint"] = (Builtins.yamllint) { exclude = List("playbooks/**", "roles/**", "inventory/**") }
+
+  // Ansible: only Ansible paths (not pipelines or compose files)
+  ["ansible_lint"] = (Builtins.ansible_lint) {
+    glob = List("playbooks/**", "roles/**", "inventory/**")
+    profiles = List("stop")
+  }
+}
+
+hooks {
+  // Branch, size and secret guards only on commit: top-level steps also run on every edit.
+  ["pre-commit"] {
+    steps {
+      ["gitleaks"] = (Builtins.gitleaks) { scan = "staged" }
+      ["no_commit_to_branch"] = Builtins.no_commit_to_branch
+      ["check_added_large_files"] = Builtins.check_added_large_files
+    }
+  }
+  ["commit-msg"] {
+    steps {
+      ["check_conventional_commit"] = Builtins.check_conventional_commit
+    }
+  }
+}
