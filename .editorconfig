@@ -1,0 +1,10 @@
+root = true
+
+# Shell scripts (read by shfmt)
+[*.sh]
+indent_style = space
+indent_size = 2
+
+[bin/*]
+indent_style = space
+indent_size = 2

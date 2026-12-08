@@ -309,3 +309,117 @@ function vault_encrypt() {
   fi
 
   if [[ -n "$ARG_VAULT_PASS" ]]; then
+    # Hand the password over through a pipe (/dev/fd/N): no temp file, not in ansible-vault's argv
+    ansible-vault "${args[@]}" --vault-id "onesetup@"<(printf '%s\n' "$ARG_VAULT_PASS")
+  elif [[ -n "$ARG_VAULT_PASS_FILE" ]]; then
+    ansible-vault "${args[@]}" --vault-id "onesetup@${ARG_VAULT_PASS_FILE}"
+  else
+    ansible-vault "${args[@]}" --vault-id "onesetup@prompt"
+  fi
+}
+
+# Write the encrypted variable to ARG_TARGET: write_output <encrypted> <varname>
+function write_output() {
+  local encrypted="$1" varname="$2"
+
+  case "$ARG_TARGET" in
+  clipboard)
+    printf '%s\n' "$encrypted" | copy_to_clipboard
+    log_ok "Encrypted Ansible Variable [ ${C_PURPLE}${varname}${C_RESET} ] copied to clipboard"
+    ;;
+  config)
+    # Drop the '!vault |' header & indentation, then write it as a tagged literal block (keeps comments)
+    VAULT_VALUE="$(printf '%s\n' "$encrypted" | sed -e '1s/^!vault |$//' -e 's/^ *//' -e '/^$/d')" \
+      yq -i ".${varname} = strenv(VAULT_VALUE) | .${varname} tag = \"!vault\" | .${varname} style = \"literal\"" "$ONESETUP_CONFIG" || {
+        log_err "Failed to write [ ${varname} ] to ${ONESETUP_CONFIG}"
+        exit 1
+      }
+    log_ok "Encrypted value written to [ ${C_PURPLE}${varname}${C_RESET} ] in [ ${C_PURPLE}${ONESETUP_CONFIG}${C_RESET} ]"
+    ;;
+  esac
+}
+
+# Action 'string': encrypt a prompted secret
+function encrypt_string() {
+  local secret="" varname="" encrypted
+
+  # 'read' returns 1 on EOF – '|| true' lets the empty-check below report it instead of 'set -e'
+  input_secret secret "Secret to Encrypt (hidden):" || true
+  [[ -n "$secret" ]] || {
+    log_err "Secret cannot be empty."
+    exit 1
+  }
+
+  input_ask varname "Name (e.g. ssh.config):" || true
+  validate_varname "$varname"
+
+  resolve_output_target "$varname"
+  encrypted="$(printf '%s' "$secret" | vault_encrypt "$varname")" || {
+    log_err "Encryption failed."
+    exit 1
+  }
+  write_output "$encrypted" "$varname"
+}
+
+# Action 'file': encrypt a file's content (exact content, incl. trailing newlines)
+function encrypt_file() {
+  local filepath="$ARG_FILE" varname="$ARG_VARNAME" default_name encrypted rows
+
+  # Pick a file if no path was given
+  if [[ -z "$filepath" ]]; then
+    # Fit the picker into the terminal (leave room for header & prompt)
+    rows="$(stty size </dev/tty 2>/dev/null | cut -d' ' -f1)"
+    rows="${rows:-24}"
+    ((rows > 8)) || rows=8
+    filepath="$(
+      find . -maxdepth 3 -type f -not -path '*/.git/*' 2>/dev/null |
+        sed 's|^\./||' | sort |
+        gum filter \
+          --header "Choose file to encrypt:" \
+          --header.foreground "$GUM_COLOR" \
+          --indicator.foreground "$GUM_COLOR" \
+          --match.foreground "$GUM_COLOR" \
+          --placeholder "Type to search..." \
+          --height "$((rows - 4))" || true
+    )"
+    if [[ -z "$filepath" ]]; then
+      log_warn "No file selected. Aborting."
+      exit 0
+    fi
+  fi
+
+  [[ -f "$filepath" && -r "$filepath" ]] || {
+    log_err "File not found or not readable: ${filepath}"
+    exit 1
+  }
+
+  # Variable name: argument > prompt (prefilled from the file name) > file name
+  if [[ -z "$varname" ]]; then
+    default_name="$(basename "$filepath")"
+    default_name="${default_name//[^a-zA-Z0-9_]/_}"
+    if [[ -t 0 ]]; then
+      varname="$(
+        gum input \
+          --cursor.foreground "$GUM_COLOR" \
+          --header.foreground "$GUM_COLOR" \
+          --prompt.foreground "$GUM_COLOR" \
+          --value "$default_name" \
+          --header "Adjust name, e.g. ssh.identities.${default_name} (or press Enter to keep it):" \
+          --placeholder "$default_name" \
+          --width 50 || true
+      )"
+    fi
+    varname="${varname:-$default_name}"
+  fi
+  validate_varname "$varname"
+
+  resolve_output_target "$varname"
+  encrypted="$(vault_encrypt "$varname" <"$filepath")" || {
+    log_err "Encryption failed."
+    exit 1
+  }
+  write_output "$encrypted" "$varname"
+}
+
+# Call Main Function with args
+main "$@"
